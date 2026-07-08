@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# PyCharm
+.idea/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment variables / secrets
+.env
+.env.*
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.temp
+~$*.xlsx
+~$*.xls
+
+# Large / raw data
+raw_data/
+large_data/
+*.zip
+*.rar
+*.7z
+
+# Project data and generated outputs
+results/
+figures/
+
+# System files
+.DS_Store
+Thumbs.db
