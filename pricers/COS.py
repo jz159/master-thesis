@@ -106,12 +106,12 @@ def truncation_range_heston(T, r, q, kappa_star, theta_star, sigma, rho, v0,L=12
 
 
 # define pricing function
-def cos_price_heston_put(S0, K, T, r, q, kappa_star, theta_star, sigma, rho, v0, N=256):
+def cos_price_heston_put(S0, K, T, r, q, kappa_star, theta_star, sigma, rho, v0, N=256,L=12):
     i = 1j
     x = np.log(S0 / K)
 
     # use the Heston truncation range from the paper
-    a, b = truncation_range_heston(T, r, q, kappa_star, theta_star, sigma, rho, v0)
+    a, b = truncation_range_heston(T, r, q, kappa_star, theta_star, sigma, rho, v0,L=L)
 
     # frequency grid
     k = np.arange(N)
@@ -135,12 +135,12 @@ def cos_price_heston_put(S0, K, T, r, q, kappa_star, theta_star, sigma, rho, v0,
 
 # define pricing function for call
 # direct COS call pricing
-def cos_price_heston_call_direct(S0, K, T, r, q, kappa_star, theta_star, sigma, rho, v0, N=256):
+def cos_price_heston_call_direct(S0, K, T, r, q, kappa_star, theta_star, sigma, rho, v0, N=256,L=12):
     i = 1j
     x = np.log(S0 / K)
 
     # use the Heston truncation range from the paper
-    a, b = truncation_range_heston(T, r, q, kappa_star, theta_star, sigma, rho, v0)
+    a, b = truncation_range_heston(T, r, q, kappa_star, theta_star, sigma, rho, v0,L=L)
 
     # frequency grid
     k = np.arange(N)
@@ -161,7 +161,7 @@ def cos_price_heston_call_direct(S0, K, T, r, q, kappa_star, theta_star, sigma, 
 
     return price
 
-def price_dataframe_cos(df, params, N=256):
+def price_dataframe_cos(df, params,N=256, L=12):
     prices = []
 
     for _, row in df.iterrows():

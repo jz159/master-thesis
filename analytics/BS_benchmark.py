@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from analytics.calculate_iv import bs_price
 
 from load_data import load_option_data_csv
-from pricers.COS import cos_price_heston_call_direct
+from pricers.COS import price_dataframe_cos
 
 
 # =========================
@@ -61,35 +61,6 @@ def load_bs_sigma_from_heston_moments(csv_path):
 def bs_call_price(S0, K, T, r, q, sigma):
     price, _ = bs_price(S0, K, T, r, q, sigma, "call")
     return price
-
-def price_dataframe_cos(df, params, N=256):
-    """
-    Price call options under Heston using COS.
-    Your data appears to be call-only, so this uses cos_price_heston_call_direct.
-    """
-    prices = []
-
-    for _, row in df.iterrows():
-        S0 = row["S0"]
-        K = row["Strike"]
-        T = row["T"]
-        r = row["r"]
-        q = row["q"]
-
-        price = cos_price_heston_call_direct(
-            S0, K, T, r, q,
-            params.kappa_star,
-            params.theta_star,
-            params.sigma,
-            params.rho,
-            params.v0,
-            N=N
-        )
-
-        prices.append(price)
-
-    return np.array(prices)
-
 
 def add_bs_sigma_to_options(df_options, df_sigma):
     """
@@ -260,7 +231,7 @@ def main():
     # =========================
     # Price comparison table
     # =========================
-
+    df_compare["heston_price"] = price_dataframe_cos(df_compare,params_best,N=256,L=12)
     market_col = "Mid"
 
     df_compare["heston_error"] = df_compare["heston_price"] - df_compare[market_col]

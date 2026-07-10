@@ -1,6 +1,6 @@
 # recover Moment from heston cf
 import numpy as np
-from pricers.origianl_heston_little import heston_cf_logST_little_trap
+from pricers.original_heston_little import heston_cf_logST_little_trap
 import pandas as pd
 
 
