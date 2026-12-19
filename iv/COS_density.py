@@ -19,17 +19,17 @@ def heston_cf_log_return(u, T, r, q, kappa, theta, sigma, rho, v0):
     return np.exp(C + D * v0)
 
 
-def truncation_range_heston(T, r, q, kappa_star, theta_star, sigma, rho, v0, L=12):
+def truncation_range_heston(T, r, q, kappa, theta, sigma, rho, v0, L=12):
     """Truncation range for log-return density """
     mu = r - q
 
-    c1 = mu * T + (1.0 - np.exp(-kappa_star * T)) * (theta_star - v0) / (2.0 * kappa_star) - 0.5 * theta_star * T
-    c2 = 1.0 / (8.0 * kappa_star ** 3) * (sigma* T * kappa_star * np.exp(-kappa_star * T) * (v0 - theta_star) * (8.0 * kappa_star * rho - 4.0 * sigma) + kappa_star * rho
-        * sigma * (1.0 - np.exp(-kappa_star * T)) * (16.0 * theta_star - 8.0 * v0) + 2.0
-        * theta_star * kappa_star * T * (-4.0 * kappa_star * rho * sigma + sigma ** 2 + 4.0 * kappa_star ** 2)
-        + sigma ** 2 * ((theta_star - 2.0 * v0) * np.exp(-2.0 * kappa_star * T)
-        + theta_star * (6.0 * np.exp(-kappa_star * T) - 7.0) + 2.0 * v0) + 8.0
-        * kappa_star ** 2 * (v0 - theta_star) * (1.0 - np.exp(-kappa_star * T)))
+    c1 = mu * T + (1.0 - np.exp(-kappa * T)) * (theta - v0) / (2.0 * kappa) - 0.5 * theta * T
+    c2 = 1.0 / (8.0 * kappa ** 3) * (sigma * T * kappa * np.exp(-kappa * T) * (v0 - theta) * (8.0 * kappa * rho - 4.0 * sigma) + kappa * rho
+                                     * sigma * (1.0 - np.exp(-kappa * T)) * (16.0 * theta - 8.0 * v0) + 2.0
+                                     * theta * kappa * T * (-4.0 * kappa * rho * sigma + sigma ** 2 + 4.0 * kappa ** 2)
+                                     + sigma ** 2 * ((theta - 2.0 * v0) * np.exp(-2.0 * kappa * T)
+                                                     + theta * (6.0 * np.exp(-kappa * T) - 7.0) + 2.0 * v0) + 8.0
+                                     * kappa ** 2 * (v0 - theta) * (1.0 - np.exp(-kappa * T)))
 
     a = c1 - L * np.sqrt(abs(c2))
     b = c1 + L * np.sqrt(abs(c2))

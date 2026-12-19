@@ -6,14 +6,10 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.stats import norm
 
-from iv.COS_density import (cos_density_from_cf,
-    heston_cf_log_return,
-    truncation_range_heston,
-    moments_from_density
-)
-
+from iv.COS_density import cos_density_from_cf, heston_cf_log_return, truncation_range_heston, moments_from_density
 from iv.calculate_iv import bs_price
 from pricers.COS import price_dataframe_cos
+from compare_BS_Heston.moment import heston_cumulants
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -29,7 +25,7 @@ DENSITY_POINTS = 4000
 
 
 # Heston parameters calibrated on July 13, 2026
-REFERENCE = {"kappa": 4.49088,"theta": 0.04107,"sigma": 0.97562,"rho": -0.67637,"v0": 0.01855}
+REFERENCE = {"kappa": 4.49119,"theta": 0.04107,"sigma": 0.97564,"rho": -0.67637,"v0": 0.01855}
 
 RHO_SCENARIOS = [0.6, 0.0]
 SIGMA_SCENARIOS = [0.001, 0.5]
@@ -43,7 +39,6 @@ def load_market_data():
     market = market.sort_values("Strike").reset_index(drop=True)
     return market
 
-from compare_BS_Heston.moment import heston_cumulants
 
 def calculate_matched_bs_sigma(market, params):
     S0 = float(market["S0"].iloc[0])
@@ -51,13 +46,14 @@ def calculate_matched_bs_sigma(market, params):
     r = float(market["r"].iloc[0])
     q = float(market["q"].iloc[0])
 
-    cumulants = heston_cumulants(S0=S0,T=T,r=r,q=q,kappa=params["kappa"],theta=params["theta"],
-    sigma=params["sigma"],rho=params["rho"],v0=params["v0"],h=0.02)
+    cumulants = heston_cumulants(S0, T, r, q, params["kappa"], params["theta"], params["sigma"], params["rho"],
+                                 params["v0"],h=0.02)
 
     variance = float(np.real(cumulants["kappa2"]))
-    bs_sigma = np.sqrt(variance / T)
+    bs_sigma = np.sqrt(variance/T)
 
     return variance, bs_sigma
+
 
 def calculate_heston_density(market, params, grid, a, b):
     T = float(market["T"].iloc[0])
@@ -65,19 +61,10 @@ def calculate_heston_density(market, params, grid, a, b):
     q = float(market["q"].iloc[0])
 
     def cf(u):
-        return heston_cf_log_return(
-            u=np.asarray(u),
-            T=T,
-            r=r,
-            q=q,
-            kappa=params["kappa"],
-            theta=params["theta"],
-            sigma=params["sigma"],
-            rho=params["rho"],
-            v0=params["v0"]
-        )
+        return heston_cf_log_return(u=np.asarray(u), T=T, r=r, q=q, kappa=params["kappa"], theta=params["theta"],
+                                    sigma=params["sigma"], rho=params["rho"], v0=params["v0"])
 
-    density = cos_density_from_cf(cf=cf,x_grid=grid,a=a,b=b,N=COS_N)
+    density = cos_density_from_cf(cf, grid, a, b, COS_N)
 
     return np.asarray(density, dtype=float)
 
@@ -89,11 +76,9 @@ def calculate_bs_density(market, bs_sigma, grid):
 
     mean = (r - q - 0.5 * bs_sigma**2) * T
     std = bs_sigma * np.sqrt(T)
-
     density = norm.pdf(grid, loc=mean, scale=std)
 
     return density
-
 
 
 def plot_baseline_density(grid, heston_density, bs_density, market, bs_sigma):
@@ -104,96 +89,62 @@ def plot_baseline_density(grid, heston_density, bs_density, market, bs_sigma):
 
     heston_moments = moments_from_density(grid, heston_density)
 
-    mu_h = float(heston_moments["mean"])
-    std_h = float(heston_moments["std"])
+    mean_heston = float(heston_moments["mean"])
+    std_heston = float(heston_moments["std"])
 
-    mu_b = (r - q - 0.5 * bs_sigma**2) * T
-    std_b = bs_sigma * np.sqrt(T)
+    mean_bs = (r - q - 0.5 * bs_sigma**2) * T
+    std_bs = bs_sigma * np.sqrt(T)
 
-    xlo = min(mu_h - 4 * std_h, mu_b - 4 * std_b)
-    xhi = max(mu_h + 4 * std_h, mu_b + 4 * std_b)
+    x_lower = min(mean_heston - 4 * std_heston, mean_bs - 4 * std_bs)
+    x_upper = max(mean_heston + 4 * std_heston, mean_bs + 4 * std_bs)
 
     fig, ax = plt.subplots(figsize=(10, 5.7))
 
-    ax.plot(grid, heston_density,
-            label="Heston (calibrated)", lw=2.3)
-
-    ax.plot(grid, bs_density, "--",
-            label="Variance-matched BS (Gaussian log return)", lw=2.3)
-
+    ax.plot(grid, heston_density, label="Heston (calibrated)", lw=2.3)
+    ax.plot(grid, bs_density, "--", label="Variance-matched BS (Gaussian log return)", lw=2.3)
     ax.set_xlabel(r"Log return $X_T=\ln(S_T/S_0)$")
     ax.set_ylabel("Risk-neutral PDF")
-    ax.set_xlim(xlo, xhi)
+    ax.set_xlim(x_lower, x_upper)
     ax.set_ylim(bottom=0)
     ax.grid(alpha=0.25)
-
-    ax.set_title(
-        f"Baseline risk-neutral log-return densities (T={TARGET_DAYS} days)"
-    )
-
-    ax.axvline(mu_h, color="C0", ls=":", lw=1.4,label=f"Heston mean = {mu_h:.4f}")
-
-    ax.axvline(mu_b, color="C1", ls=":", lw=1.4,label=f"BS mean = {mu_b:.4f}")
-
+    ax.set_title(f"Baseline risk-neutral log-return densities (T={TARGET_DAYS} days)")
+    ax.axvline(mean_heston, color="C0", ls=":", lw=1.4,label=f"Heston mean = {mean_heston:.4f}")
+    ax.axvline(mean_bs, color="C1", ls=":", lw=1.4,label=f"BS mean = {mean_bs:.4f}")
     ax.legend(loc="upper left", fontsize=9)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    fig.savefig(OUT_DIR / "figure_1_baseline_density.png",dpi=250,
-        bbox_inches="tight",pad_inches=0.15)
-
+    fig.savefig(OUT_DIR / "figure_1_baseline_density.png", dpi=250, bbox_inches="tight", pad_inches=0.15)
     plt.close(fig)
-
 
 
 def calculate_prices(market, params, bs_sigma):
     p = SimpleNamespace(**params)
 
-    heston_prices = np.asarray(price_dataframe_cos(market.copy(), p, N=COS_N, L=COS_L),
-        dtype=float)
-
-    bs_prices = np.asarray([
-        bs_price(
-            float(row.S0),
-            float(row.Strike),
-            float(row.T),
-            float(row.r),
-            float(row.q),
-            bs_sigma,
-            "call"
-        )
-        for row in market.itertuples(index=False)
-    ], dtype=float)
+    heston_prices = np.asarray(price_dataframe_cos(market.copy(), p, N=COS_N, L=COS_L), dtype=float)
+    bs_prices = np.asarray([bs_price(float(row.S0), float(row.Strike), float(row.T), float(row.r), float(row.q),
+                                     bs_sigma,"call") for row in market.itertuples(index=False)], dtype=float)
 
     return heston_prices, bs_prices
 
 
 def create_scenarios():
     baseline = REFERENCE.copy()
-
-    rho_scenarios = [{**REFERENCE, "rho": rho}
-        for rho in RHO_SCENARIOS]
-
+    rho_scenarios = [{**REFERENCE, "rho": rho} for rho in RHO_SCENARIOS]
     sigma_reference = {**REFERENCE, "rho": 0.0}
-
-    sigma_scenarios = [
-        {**REFERENCE, "rho": 0.0, "sigma": sigma}
-        for sigma in SIGMA_SCENARIOS
-    ]
+    sigma_scenarios = [{**REFERENCE, "rho": 0.0, "sigma": sigma} for sigma in SIGMA_SCENARIOS]
 
     return baseline, rho_scenarios, sigma_reference, sigma_scenarios
 
 
-def prepare_scenarios(market):
+def prepare_scenarios_input(market):
+    """
+       Calculate the Heston variance, matched BS volatility
+       and COS truncation interval for each scenario.
+       """
     baseline, rho_scenarios, sigma_reference, sigma_scenarios = create_scenarios()
 
-    parameter_sets = [
-        ("Heston baseline", baseline),
-        ("rho=+0.60", rho_scenarios[0]),
-        ("rho=+0.00", rho_scenarios[1]),
-        ("sigma=0.001, rho=0", sigma_scenarios[0]),
-        ("sigma=0.50, rho=0", sigma_scenarios[1])
-    ]
+    parameter_sets = [("Heston baseline", baseline), ("rho=+0.60", rho_scenarios[0]), ("rho=+0.00", rho_scenarios[1]),
+                      ("sigma=0.001, rho=0", sigma_scenarios[0]), ("sigma=0.50, rho=0", sigma_scenarios[1])]
 
     T = float(market["T"].iloc[0])
     r = float(market["r"].iloc[0])
@@ -202,45 +153,31 @@ def prepare_scenarios(market):
     scenarios = []
 
     for label, params in parameter_sets:
-        variance, bs_sigma = calculate_matched_bs_sigma(
-            market, params
-        )
+        variance, bs_sigma = calculate_matched_bs_sigma(market, params)
 
         if not np.isfinite(variance) or variance <= 0:
             raise ValueError(f"Invalid variance for {label}: {variance}")
 
-        a, b = truncation_range_heston(
-            T=T,
-            r=r,
-            q=q,
-            kappa_star=params["kappa"],
-            theta_star=params["theta"],
-            sigma=params["sigma"],
-            rho=params["rho"],
-            v0=params["v0"],
-            L=COS_L
-        )
+        a, b = truncation_range_heston(T, r, q, params["kappa"], params["theta"], params["sigma"], params["rho"],
+                                       params["v0"], COS_L)
 
-        scenarios.append({
-            "label": label,
-            "params": params,
-            "variance": variance,
-            "bs_sigma": bs_sigma,
-            "a": float(a),
-            "b": float(b)
-        })
+        scenarios.append({"label": label, "params": params, "variance": variance, "bs_sigma": bs_sigma, "a": float(a),
+                          "b": float(b)})
 
     return scenarios
 
 
-def calculate_common_grid(scenarios, market):
+def create_common_grid(scenarios, market):
+    """Create a common grid for density calculations across all scenarios."""
     T = float(market["T"].iloc[0])
     r = float(market["r"].iloc[0])
     q = float(market["q"].iloc[0])
 
+    # Find the common truncation interval for all scenarios under the Heston model.
     a = min(sc["a"] for sc in scenarios)
     b = max(sc["b"] for sc in scenarios)
 
+    # Extend the interval to cover all scenarios under the BS model.
     for sc in scenarios:
         bs_sigma = sc["bs_sigma"]
 
@@ -250,6 +187,7 @@ def calculate_common_grid(scenarios, market):
         a = min(a, mean_bs - 8 * std_bs)
         b = max(b, mean_bs + 8 * std_bs)
 
+    # Extend the truncation interval by 5% on each side.
     width = b - a
     a -= 0.05 * width
     b += 0.05 * width
@@ -259,66 +197,49 @@ def calculate_common_grid(scenarios, market):
     return grid, a, b
 
 
-def evaluate_scenarios(market, scenarios, grid, a, b):
+def calculate_scenario_results(market, scenarios, grid, a, b):
+    """
+     Calculate densities, Heston moments, option prices
+     and price differences for each scenario.
+    """
     for sc in scenarios:
         params = sc["params"]
         bs_sigma = sc["bs_sigma"]
 
-        sc["heston_density"] = calculate_heston_density(
-            market, params, grid, a, b
-        )
-
-        sc["bs_density"] = calculate_bs_density(
-            market, bs_sigma, grid
-        )
-
-        sc["moments"] = moments_from_density(
-            grid, sc["heston_density"]
-        )
-
-        sc["heston_prices"], sc["bs_prices"] = calculate_prices(
-            market, params, bs_sigma
-        )
-
-        sc["price_difference"] = (
-            sc["heston_prices"] - sc["bs_prices"]
-        )
+        sc["heston_density"] = calculate_heston_density(market, params, grid, a, b)
+        sc["bs_density"] = calculate_bs_density(market, bs_sigma, grid)
+        sc["moments"] = moments_from_density(grid, sc["heston_density"])
+        sc["heston_prices"], sc["bs_prices"] = calculate_prices(market, params, bs_sigma)
+        sc["price_difference"] = (sc["heston_prices"] - sc["bs_prices"])
 
     return scenarios
 
 
-def plot_sensitivity(grid, market, scenarios_baseline, reference,
-                     varied_scenarios, parameter, filename):
-
+def plot_sensitivity(grid, market, scenarios_baseline, reference, varied_scenarios, parameter, filename):
 
     # Use baseline density to determine the display range
-    baseline_moments = moments_from_density(
-        grid, scenarios_baseline["heston_density"]
-    )
+    baseline_moments = moments_from_density(grid, scenarios_baseline["heston_density"])
 
     T = float(market["T"].iloc[0])
     r = float(market["r"].iloc[0])
     q = float(market["q"].iloc[0])
     S0 = float(market["S0"].iloc[0])
 
-    mu_h = float(baseline_moments["mean"])
-    std_h = float(baseline_moments["std"])
+    mean_heston = float(baseline_moments["mean"])
+    std_heston = float(baseline_moments["std"])
 
     sigma_bs = scenarios_baseline["bs_sigma"]
-    mu_b = (r - q - 0.5 * sigma_bs**2) * T
-    std_b = sigma_bs * np.sqrt(T)
+    mean_bs = (r - q - 0.5 * sigma_bs**2) * T
+    std_bs = sigma_bs * np.sqrt(T)
 
-    xlo = min(mu_h - 4 * std_h, mu_b - 4 * std_b)
-    xhi = max(mu_h + 4 * std_h, mu_b + 4 * std_b)
+    x_lower = min(mean_heston - 4 * std_heston, mean_bs - 4 * std_bs)
+    x_upper = max(mean_heston + 4 * std_heston, mean_bs + 4 * std_bs)
 
     # Forward moneyness
     F = S0 * np.exp((r - q) * T)
     x = market["Strike"].to_numpy(dtype=float) / F
 
-    fig, (ax_density, ax_price) = plt.subplots(
-        1, 2, figsize=(16, 7),
-        gridspec_kw={"wspace": 0.28}
-    )
+    fig, (ax_density, ax_price) = plt.subplots(1, 2, figsize=(16, 7), gridspec_kw={"wspace": 0.28})
 
     colors = plt.get_cmap("tab10")
     handles = []
@@ -369,18 +290,11 @@ def plot_sensitivity(grid, market, scenarios_baseline, reference,
                 )
 
         # Left panel: Heston density
-        line, = ax_density.plot(
-            grid, sc["heston_density"],
-            color=color, linewidth=width
-        )
+        line, = ax_density.plot(grid, sc["heston_density"], color=color, linewidth=width)
 
         # Right panel: Heston - BS price difference
-        ax_price.plot(
-            x, sc["price_difference"],
-            color=color, linewidth=width,
-            marker="o" if is_reference else None,
-            markersize=2.5 if is_reference else 0
-        )
+        ax_price.plot(x, sc["price_difference"], color=color, linewidth=width, marker="o" if is_reference else None,
+                      markersize=2.5 if is_reference else 0)
 
         handles.append(line)
         labels.append(label)
@@ -389,7 +303,7 @@ def plot_sensitivity(grid, market, scenarios_baseline, reference,
     ax_density.set_title("(a) Risk-neutral density")
     ax_density.set_xlabel(r"Log return $X_T=\ln(S_T/S_0)$")
     ax_density.set_ylabel("Risk-neutral PDF")
-    ax_density.set_xlim(xlo, xhi)
+    ax_density.set_xlim(x_lower, x_upper)
     ax_density.set_ylim(bottom=0)
     ax_density.grid(alpha=0.25)
 
@@ -399,9 +313,7 @@ def plot_sensitivity(grid, market, scenarios_baseline, reference,
     ax_price.set_ylabel("Call price difference")
     ax_price.axhline(0, color="gray", linestyle="--", linewidth=1)
 
-    atm_line = ax_price.axvline(
-        1.0, color="gray", linestyle=":", linewidth=1.5
-    )
+    atm_line = ax_price.axvline(1.0, color="gray", linestyle=":", linewidth=1.5)
 
     ax_price.grid(alpha=0.25)
 
@@ -409,77 +321,40 @@ def plot_sensitivity(grid, market, scenarios_baseline, reference,
     labels.append("Forward ATM (K/F = 1; right panel only)")
 
     if parameter == "rho":
-        title = (
-            f"Correlation sensitivity of Heston density and "
-            f"price differences (T={TARGET_DAYS} days)"
-        )
+        title = (f"Correlation sensitivity of Heston density and" 
+                 f"price differences (T={TARGET_DAYS} days)")
     else:
-        title = (
-            f"Vol-of-vol sensitivity of Heston density and "
-            f"price differences (rho=0, T={TARGET_DAYS} days)"
-        )
+        title = (f"Vol-of-vol sensitivity of Heston density and "
+                 f"price differences (rho=0, T={TARGET_DAYS} days)")
 
     fig.suptitle(title, fontsize=14, y=0.97)
-
-    fig.legend(
-        handles, labels,
-        loc="lower center",
-        bbox_to_anchor=(0.5, 0.015),
-        fontsize=9,
-        ncol=1,
-        frameon=True
-    )
-
-    fig.subplots_adjust(
-        left=0.07, right=0.98,
-        top=0.88, bottom=0.33
-    )
-
+    fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 0.015), fontsize=9, ncol=1, frameon=True)
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.88, bottom=0.33)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    fig.savefig(
-        OUT_DIR / filename,
-        dpi=250,
-        bbox_inches="tight",
-        pad_inches=0.15
-    )
+    fig.savefig(OUT_DIR / filename, dpi=250, bbox_inches="tight", pad_inches=0.15)
 
     plt.close(fig)
 
 
 def main():
     market = load_market_data()
-    scenarios = prepare_scenarios(market)
-    grid, a, b = calculate_common_grid(scenarios, market)
+    scenarios = prepare_scenarios_input(market)
+    grid, a, b = create_common_grid(scenarios, market)
 
-    scenarios = evaluate_scenarios(market, scenarios, grid, a, b)
+    scenarios = calculate_scenario_results(market, scenarios, grid, a, b)
 
     # Baseline
     baseline = scenarios[0]
 
-    plot_baseline_density(
-        grid,
-        baseline["heston_density"],
-        baseline["bs_density"],
-        market,
-        baseline["bs_sigma"]
-    )
+    plot_baseline_density(grid, baseline["heston_density"], baseline["bs_density"], market, baseline["bs_sigma"])
 
+    # Figures of Correlation sensitivity
+    plot_sensitivity(grid, market, scenarios[0], scenarios[0],[scenarios[1], scenarios[2]],
+                     "rho","figure_2_3_rho_density_price_combined.png")
 
-    # Figure 2-3: Correlation sensitivity
-    plot_sensitivity(
-        grid,
-        market,
-        scenarios[0],
-        scenarios[0],
-        [scenarios[1], scenarios[2]],
-        "rho",
-        "figure_2_3_rho_density_price_combined.png"
-    )
-
-    # Figure 4-5: Vol-of-vol sensitivity
+    # Figures of Vol-of-vol sensitivity
     plot_sensitivity(grid,market,scenarios[0],scenarios[2],[scenarios[3], scenarios[4]],
-        "sigma","figure_4_5_sigma_density_price_combined.png")
+                     "sigma","figure_4_5_sigma_density_price_combined.png")
 
     print("Number of options:", len(market))
 

@@ -1,8 +1,9 @@
 """"
-This script compare Heston and variance-matched Black-Scholes models using market call from July 14, 2026.
-Apply Heston parameters calibrated on July 13, 2026.
+Heston parameters calibrated by the market data from July 13, 2026.
+Compares Heston and variance-matched Black-Scholes models using market call from July 14, 2026.
 Evaluate pricing errors (MAE, MAPE, MPE) across different moneyness ranges and maturities.
 """
+
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,26 +15,32 @@ from data_preparing.load_data import load_option_data_csv
 from pricers.COS import price_dataframe_cos
 
 
-def load_bs_sigma_from_heston_moments(csv_path):
+MONEYNESS_LABELS = ["K/F < 0.975", "0.975 <= K/F < 1", "1 <= K/F < 1.025", "1.025 <= K/F < 1.075", "K/F >= 1.075",]
+MONEYNESS_BINS = [-np.inf, 0.975, 1.0, 1.025, 1.075, np.inf]
+
+
+def bs_sigma_from_heston_moments(csv_path):
     df_sigma = pd.read_csv(csv_path)
     df_sigma["sigma_bs_matched"] = np.sqrt(df_sigma["variance"] / df_sigma["T"])
     return df_sigma
 
 
 def add_bs_sigma_to_options(df_options, df_sigma):
+    """Add maturity-specific BS volatility for option pricing."""
     df_options = df_options.copy()
     df_sigma = df_sigma.copy()
 
     df_options["T_key"] = np.rint(df_options["T"] * 365).astype(int)
     df_sigma["T_key"] = np.rint(df_sigma["T"] * 365).astype(int)
 
-    df_compare = df_options.merge(df_sigma[["T_key", "variance", "sigma_bs_matched"]],
-        on="T_key", how="left",validate="many_to_one")
+    df_compare = df_options.merge(df_sigma[["T_key", "variance", "sigma_bs_matched"]], on="T_key", how="left",
+                                  validate="many_to_one")
 
     return df_compare.drop(columns="T_key")
 
 
-def price_dataframe_bs_matched(df):
+def pricing_by_matched_bs(df):
+    """Price call options using the variance-matched Black-Scholes model"""
     prices = []
 
     for _, row in df.iterrows():
@@ -47,61 +54,54 @@ def compute_bs_logST_moments(df_sigma):
     df_bs = df_sigma.copy()
 
     numeric_cols = ["S0","T","r","q","variance","sigma_bs_matched"]
-
     for col in numeric_cols:
         df_bs[col] = pd.to_numeric(df_bs[col],errors="coerce")
 
     sigma_squared = df_bs["sigma_bs_matched"] ** 2
 
-    df_bs["bs_mean_logST"] = ( np.log(df_bs["S0"])+ (df_bs["r"] - df_bs["q"] - 0.5 * sigma_squared) * df_bs["T"])
-
-    df_bs["bs_variance_logST"] = (sigma_squared * df_bs["T"])
-
+    df_bs["bs_mean_logST"] = np.log(df_bs["S0"])+ (df_bs["r"] - df_bs["q"] - 0.5 * sigma_squared) * df_bs["T"]
+    df_bs["bs_variance_logST"] = sigma_squared * df_bs["T"]
     df_bs["bs_std_dev_logST"] = np.sqrt(df_bs["bs_variance_logST"])
-
-    df_bs["bs_central_moment_2_logST"] = (df_bs["bs_variance_logST"])
-
+    df_bs["bs_central_moment_2_logST"] = df_bs["bs_variance_logST"]
     df_bs["bs_central_moment_3_logST"] = 0.0
-
-    df_bs["bs_central_moment_4_logST"] = (3.0 * df_bs["bs_variance_logST"] ** 2)
-
+    df_bs["bs_central_moment_4_logST"] = 3.0 * df_bs["bs_variance_logST"] ** 2
     df_bs["bs_skewness_logST"] = 0.0
     df_bs["bs_kurtosis_logST"] = 3.0
     df_bs["bs_excess_kurtosis_logST"] = 0.0
 
-    bs_cols = ["S0","T","r","q","sigma_bs_matched","bs_mean_logST","bs_variance_logST","bs_std_dev_logST","bs_central_moment_2_logST",
-"bs_central_moment_3_logST","bs_central_moment_4_logST","bs_skewness_logST","bs_kurtosis_logST","bs_excess_kurtosis_logST"]
+    bs_cols = ["S0", "T", "r", "q", "sigma_bs_matched", "bs_mean_logST", "bs_variance_logST", "bs_std_dev_logST",
+               "bs_central_moment_2_logST", "bs_central_moment_3_logST", "bs_central_moment_4_logST",
+               "bs_skewness_logST","bs_kurtosis_logST","bs_excess_kurtosis_logST"]
 
     return df_bs[bs_cols].copy()
 
 
+def create_risk_neutral_moments_table(df_sigma, df_bs_moments):
+    """Risk-neutral log(S_T) moments"""
 
-def build_risk_neutral_moments_table(df_sigma, df_bs_moments):
-    """"Risk-neutral log(S_T) moments comparison"""
+    df_heston = df_sigma.sort_values("T").reset_index(drop=True).copy()
+    df_bs = df_bs_moments.sort_values("T").reset_index(drop=True).copy()
 
-    h = df_sigma.sort_values("T").reset_index(drop=True).copy()
-    b = df_bs_moments.sort_values("T").reset_index(drop=True).copy()
+    skew = df_heston["skewness"].to_numpy(dtype=float)
+    excess = df_heston["excess_kurtosis"].to_numpy(dtype=float)
 
-    skew = h["skewness"].to_numpy(dtype=float)
-    excess = h["excess_kurtosis"].to_numpy(dtype=float)
+    heston_var = df_heston["variance"].to_numpy(dtype=float)
+    bs_var = df_bs["bs_variance_logST"].to_numpy(dtype=float)
 
-    h_var = h["variance"].to_numpy(dtype=float)
-    b_var = b["bs_variance_logST"].to_numpy(dtype=float)
-
-    table = pd.DataFrame({"Maturity (days)": np.rint(h["T"].to_numpy(dtype=float) * 365).astype(int),
-        "Variance Heston (BS)": [f"{x:.5f} ({y:.5f})" for x, y in zip(h_var, b_var)],
-        "Skewness Heston (BS)": [f"{x:.3f} ({y:.3f})" for x, y in zip(skew, b["bs_skewness_logST"].to_numpy(dtype=float))],
-        "Excess kurtosis Heston (BS)": [f"{x:.3f} ({y:.3f})" for x, y in zip(excess, b["bs_excess_kurtosis_logST"].to_numpy(dtype=float))],})
+    table = pd.DataFrame(
+        {"Maturity (days)": np.rint(df_heston["T"].to_numpy(dtype=float) * 365).astype(int),
+         "Variance Heston (BS)": [f"{x:.5f} ({y:.5f})" for x, y in zip(heston_var, bs_var)],
+         "Skewness Heston (BS)": [f"{x:.3f} ({y:.3f})" for x, y in zip(skew, df_bs["bs_skewness_logST"].to_numpy(dtype=float))],
+         "Excess kurtosis Heston (BS)": [f"{x:.3f} ({y:.3f})" for x, y in zip(excess, df_bs["bs_excess_kurtosis_logST"].to_numpy(dtype=float))]
+         })
     return table
 
 
-# Equal-weight metrics. Positive PE means model price > market price.
-MONEYNESS_LABELS = ["K/F < 0.975", "0.975 <= K/F < 1", "1 <= K/F < 1.025", "1.025 <= K/F < 1.075", "K/F >= 1.075",]
-MONEYNESS_BINS = [-np.inf, 0.975, 1.0, 1.025, 1.075, np.inf]
-
-
-
-def prepare_comparison(df):
+def prepare_percentage_error(df):
+    """
+    calculate equal-weighted PE and APE
+    Positive MPE: model price > market price.
+    """
     df = df.copy()
     numeric = ["Mid", "bs_price_matched", "heston_price", "Moneyness"]
     for col in numeric:
@@ -111,26 +111,33 @@ def prepare_comparison(df):
     for model, col in [("BS", "bs_price_matched"), ("Heston", "heston_price")]:
         df[f"{model}_PE_pct"] = 100 * (df[col] - df["Mid"]) / df["Mid"]
         df[f"{model}_APE_pct"] = df[f"{model}_PE_pct"].abs()
+
     return df
 
 
-def summarize_errors(df):
+def calculate_errors(df):
+    """calculate errors and return as dict"""
     stats = {"No. of records": len(df)}
     for metric in ("MAPE", "MPE"):
         for model in ("BS", "Heston"):
             errors = df[f"{model}_PE_pct"]
-            stats[f"{metric} {model}"] = (errors.abs().mean() if metric == "MAPE"
-                                          else errors.mean())
+            stats[f"{metric} {model}"] = errors.abs().mean() if metric == "MAPE" else errors.mean()
     return stats
 
 
 def build_error_table(df, group_col, groups, label_col):
+    """For all options, summarize pricing errors"""
     rows = []
     for group in groups:
         part = df.loc[df[group_col] == group]
-        rows.append({label_col: str(group), **summarize_errors(part)})
-    # Recompute pooled metrics: do not sum or equally average group metrics.
-    rows.append({label_col: "Overall", **summarize_errors(df)})
+
+        # Calculate pricing errors
+        errors = calculate_errors(part)
+        rows.append({label_col: str(group), **errors})
+
+    # add overall errors for all options.
+    overall_errors = calculate_errors(df)
+    rows.append({label_col: "Overall", **overall_errors})
     return pd.DataFrame(rows)
 
 
@@ -143,9 +150,9 @@ def build_mae_table(df, group_col, groups, label_col):
             "No. of records": len(subset),
             "MAE BS": subset["bs_abs_error"].mean(),
             "MAE Heston": subset["heston_abs_error"].mean(),
-            "Mean market Mid": subset["Mid"].mean(),
+            "Mean market Mid": subset["Mid"].mean()
         })
-    # Overall is calculated from all individual options, not group means.
+    # Calculate overall MAE with equal weight for each option.
     rows.append({
         label_col: "Overall",
         "No. of records": len(df),
@@ -180,29 +187,25 @@ def main():
 
     # Load data
     df_options = load_option_data_csv(str(option_path))
-    df_sigma = load_bs_sigma_from_heston_moments(moments_path)
+    df_sigma = bs_sigma_from_heston_moments(moments_path)
 
     # Compute and save BS moments
     df_bs_moments = compute_bs_logST_moments(df_sigma)
-
     df_bs_moments.to_csv(bs_moments_path,index=False,encoding="utf-8-sig")
-
-    print(f"Saved BS moments to: {bs_moments_path}")
+    print(f"\nSaved BS moments to: {bs_moments_path}")
 
     # New comparison table: mean, matched variance, skewness, excess kurtosis
-    moments_table = build_risk_neutral_moments_table(df_sigma, df_bs_moments)
-    moments_table_path = bs_moments_path.parent / "heston_vs_bs_rn_moments_table"
+    moments_table = create_risk_neutral_moments_table(df_sigma, df_bs_moments)
+    moments_table_path = bs_moments_path.parent / "heston_vs_bs_rn_moments_table.csv"
     moments_table.to_csv(moments_table_path.with_suffix(".csv"), index=False, encoding="utf-8-sig", float_format="%.8f")
-    print("Saved risk-neutral moments comparison:", moments_table_path)
+    print(f"Saved risk-neutral moments comparison to: {moments_table_path}\n")
 
     # Add matched BS volatility
-    df_compare = add_bs_sigma_to_options(df_options,df_sigma)
-
+    df_compare = add_bs_sigma_to_options(df_options, df_sigma)
 
     # Calculate prices
-    df_compare["heston_price"] = price_dataframe_cos(df_compare,params_best,N=256,L=12)
-
-    df_compare["bs_price_matched"] = (price_dataframe_bs_matched(df_compare))
+    df_compare["heston_price"] = price_dataframe_cos(df_compare, params_best, N=256, L=12)
+    df_compare["bs_price_matched"] = pricing_by_matched_bs(df_compare)
 
     # Pricing errors
     df_compare["heston_error"] = df_compare["heston_price"] - df_compare["Mid"]
@@ -211,10 +214,11 @@ def main():
     df_compare["heston_abs_error"] = (df_compare["heston_error"].abs())
     df_compare["bs_abs_error"] = (df_compare["bs_error"].abs())
 
-    df_compare["heston_minus_bs"] = (df_compare["heston_price"]  - df_compare["bs_price_matched"])
+    df_compare["heston_minus_bs"] = df_compare["heston_price"] - df_compare["bs_price_matched"]
 
     # Call-only percentage-error tables: same observations for both models.
-    df_compare = prepare_comparison(df_compare)
+    df_compare = prepare_percentage_error(df_compare)
+
     # Pricing errors by moneyness and maturity
     table_mny = build_error_table(df_compare, "Moneyness group", MONEYNESS_LABELS, "Moneyness range")
     df_compare["Days_to_expiration"] = np.rint(pd.to_numeric(df_compare["T"], errors="raise") * 365).astype(int)
@@ -222,33 +226,23 @@ def main():
     days = sorted(df_compare["Days_to_expiration"].unique())
 
     table_expiry = build_error_table(df_compare,"Days_to_expiration",days,"Time to expiration\n(days)",)
-    for name, table, title in [
-        ("errors_by_moneyness", table_mny, "Pricing errors by moneyness"),
-        ("errors_by_expiry", table_expiry, "Pricing errors by time to expiration"),
-    ]:
+    for name, table, title in [("errors_by_moneyness", table_mny, "Pricing errors by moneyness"),
+                               ("errors_by_expiry", table_expiry, "Pricing errors by time to expiration")]:
         target = RESULTS_DIR / "heston_vs_bs" / name
         table.to_csv(target.with_suffix(".csv"), index=False, encoding="utf-8-sig")
-        print(title)
-        print(table.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
-    # Additional absolute-price-error check (MAE), without changing MAPE/MPE tables.
-    # Uses bs_abs_error / heston_abs_error already computed above.
+        print(f'"{title}" saved to: {target.with_suffix('.csv')}')
+
+    # Create absolute-price-error table (MAE).
     mae_mny = build_mae_table(df_compare, "Moneyness group", MONEYNESS_LABELS,"Moneyness range")
     mae_expiry = build_mae_table(df_compare, "Days_to_expiration", days,"Time to expiration (days)")
-    for stem, mae_table, heading in [
-        ("mae_by_moneyness", mae_mny, "Mean absolute pricing errors by moneyness"),
-        ("mae_by_expiry", mae_expiry, "Mean absolute pricing errors by time to expiration"),
-    ]:
+    for stem, mae_table, heading in [("mae_by_moneyness", mae_mny, "Mean absolute pricing errors by moneyness"),
+                                     ("mae_by_expiry", mae_expiry, "Mean absolute pricing errors by time to expiration")]:
         target = RESULTS_DIR / "heston_vs_bs" / stem
         mae_table.to_csv(target.with_suffix(".csv"), index=False, encoding="utf-8-sig", float_format="%.8f")
-        print("\n" + heading)
-        print(mae_table.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+        print(f'"{heading}" saved to: {target.with_suffix('.csv')}')
 
-    df_compare.to_csv(output_compare_path, index=False, encoding="utf-8-sig")
-    print("Tables and per-option percentage errors saved in:", output_compare_path.parent)
-
+    # df_compare.to_csv(output_compare_path, index=False, encoding="utf-8-sig")
 
 
 if __name__ == "__main__":
     main()
-
-
