@@ -23,7 +23,6 @@ COS_N = 256
 COS_L = 12
 DENSITY_POINTS = 4000
 
-
 # Heston parameters calibrated on July 13, 2026
 REFERENCE = {"kappa": 4.49119,"theta": 0.04107,"sigma": 0.97564,"rho": -0.67637,"v0": 0.01855}
 
@@ -34,10 +33,10 @@ SIGMA_SCENARIOS = [0.001, 0.5]
 def load_market_data():
     df = pd.read_csv(MARKET_CSV)
     target_T = TARGET_DAYS / DAYS_PER_YEAR
-    market = df[np.isclose(df["T"], target_T, atol=1e-6, rtol=0)].copy()
-    market = market[market["Type"].astype(str).str.lower() == "call"]
-    market = market.sort_values("Strike").reset_index(drop=True)
-    return market
+    market_data = df[np.isclose(df["T"], target_T, atol=1e-6, rtol=0)].copy()
+    market_data = market_data[market_data["Type"].astype(str).str.lower() == "call"]
+    market_data = market_data.sort_values("Strike").reset_index(drop=True)
+    return market_data
 
 
 def calculate_matched_bs_sigma(market, params):
@@ -47,7 +46,7 @@ def calculate_matched_bs_sigma(market, params):
     q = float(market["q"].iloc[0])
 
     cumulants = heston_cumulants(S0, T, r, q, params["kappa"], params["theta"], params["sigma"], params["rho"],
-                                 params["v0"],h=0.02)
+                                 params["v0"], h=0.02)
 
     variance = float(np.real(cumulants["kappa2"]))
     bs_sigma = np.sqrt(variance/T)
@@ -60,8 +59,11 @@ def calculate_heston_density(market, params, grid, a, b):
     r = float(market["r"].iloc[0])
     q = float(market["q"].iloc[0])
 
+    # cos_density_from_cf requires a function cf and calls it as cf(u)
+    # u is defined in cos_density_from_cf: u = k * np.pi / (b - a)
     def cf(u):
-        return heston_cf_log_return(u=np.asarray(u), T=T, r=r, q=q, kappa=params["kappa"], theta=params["theta"],
+        return heston_cf_log_return(u=np.asarray(u),
+                                    T=T, r=r, q=q, kappa=params["kappa"], theta=params["theta"],
                                     sigma=params["sigma"], rho=params["rho"], v0=params["v0"])
 
     density = cos_density_from_cf(cf, grid, a, b, COS_N)
@@ -121,6 +123,7 @@ def calculate_prices(market, params, bs_sigma):
     p = SimpleNamespace(**params)
 
     heston_prices = np.asarray(price_dataframe_cos(market.copy(), p, N=COS_N, L=COS_L), dtype=float)
+
     bs_prices = np.asarray([bs_price(float(row.S0), float(row.Strike), float(row.T), float(row.r), float(row.q),
                                      bs_sigma,"call") for row in market.itertuples(index=False)], dtype=float)
 
@@ -140,7 +143,7 @@ def prepare_scenarios_input(market):
     """
        Calculate the Heston variance, matched BS volatility
        and COS truncation interval for each scenario.
-       """
+    """
     baseline, rho_scenarios, sigma_reference, sigma_scenarios = create_scenarios()
 
     parameter_sets = [("Heston baseline", baseline), ("rho=+0.60", rho_scenarios[0]), ("rho=+0.00", rho_scenarios[1]),
@@ -337,26 +340,25 @@ def plot_sensitivity(grid, market, scenarios_baseline, reference, varied_scenari
 
 
 def main():
-    market = load_market_data()
-    scenarios = prepare_scenarios_input(market)
-    grid, a, b = create_common_grid(scenarios, market)
+    market_data = load_market_data()
+    scenarios = prepare_scenarios_input(market_data)
+    grid, a, b = create_common_grid(scenarios, market_data)
 
-    scenarios = calculate_scenario_results(market, scenarios, grid, a, b)
+    scenarios = calculate_scenario_results(market_data, scenarios, grid, a, b)
 
     # Baseline
     baseline = scenarios[0]
-
-    plot_baseline_density(grid, baseline["heston_density"], baseline["bs_density"], market, baseline["bs_sigma"])
+    plot_baseline_density(grid, baseline["heston_density"], baseline["bs_density"], market_data, baseline["bs_sigma"])
 
     # Figures of Correlation sensitivity
-    plot_sensitivity(grid, market, scenarios[0], scenarios[0],[scenarios[1], scenarios[2]],
+    plot_sensitivity(grid, market_data, scenarios[0], scenarios[0],[scenarios[1], scenarios[2]],
                      "rho","figure_2_3_rho_density_price_combined.png")
 
     # Figures of Vol-of-vol sensitivity
-    plot_sensitivity(grid,market,scenarios[0],scenarios[2],[scenarios[3], scenarios[4]],
+    plot_sensitivity(grid,market_data,scenarios[0],scenarios[2],[scenarios[3], scenarios[4]],
                      "sigma","figure_4_5_sigma_density_price_combined.png")
 
-    print("Number of options:", len(market))
+    print("Number of options:", len(market_data))
 
     for sc in scenarios:
         print()
@@ -370,8 +372,6 @@ def main():
     print("\nSaved figures:")
     for path in sorted(OUT_DIR.glob("*.png")):
         print(path)
-
-
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ The following scripts must be executed in the specified order:
 3. `generate_heston_synthetic_data.py`
 4. `generate_sensitivity_data.py`
 
-The generated files are saved in the data/ directory.
+The generated files are saved in the directory: `data/`.
 
 Details about each script and its output files are provided in the documentation at the beginning of the corresponding Python file.
 
@@ -85,3 +85,8 @@ The results, including pricing error tables, convergence plots, and calibration 
 - Tasks can be run separately if their required input files are available.
 - The scripts should be executed from the project root directory.
 - Experimental results are stored in the `results/` directory.
+
+## AI Assistance
+
+ChatGPT (OpenAI) was used to transfer market data from Barchart screenshots into excelsheets and
+to assist with code debugging.
