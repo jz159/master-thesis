@@ -1,10 +1,22 @@
 # Python program for Master Thesis
 
-This repository contains the Python code used in the master's thesis, including Heston model calibration, Sensitivity analysis and related experiments.
+This repository contains the Python code used in the master's thesis, including Heston model calibration, sensitivity analysis and related experiments.
+
+## Requirements
+
+- Python 3.12.8  (version used in this project)
+
+The required Python packages are listed in `requirements.txt`.
+To install the dependencies, run:
+
+```bash
+pip install -r requirements.txt
+```
 
 ## Project Workflow
 
 The experiments are organized into separate tasks. Each task can be executed independently, provided that its required input data is available.
+
 
 ### Task 1. Data Preparation
 
@@ -50,9 +62,9 @@ The sensitivity analysis results, including IV comparison plots, MSE landscape d
 
 Run the following script:
 
-1. `calibration_Synethetic_data.py` – Calibrates the Heston model to six synthetic option datasets using COS pricing and 15 LHS initial guesses per scenario. Evaluates parameter recovery accuracy by comparing estimated parameters with their known true values.
+1. `calibration_Synthetic_data.py` – Calibrates the Heston model to six synthetic option datasets using COS pricing and 15 LHS initial guesses per scenario. Evaluates parameter recovery accuracy by comparing estimated parameters with their known true values.
 
-The calibration results, including individual runs, mean parameter recovery errors, and best-loss recovery summaries, are saved in the `results/synatic_resluts/` directory.
+The calibration results, including individual runs, mean parameter recovery errors, and best-loss recovery summaries, are saved in the `results/synetic_resluts/` directory.
 
 ### Task 5. Heston vs. Black-Scholes Benchmark Comparison
 
@@ -88,5 +100,5 @@ The results, including pricing error tables, convergence plots, and calibration 
 
 ## AI Assistance
 
-ChatGPT (OpenAI) was used to transfer market data from Barchart screenshots into excelsheets and
+ChatGPT (OpenAI) was used to transfer market data from Barchart screenshots into Excel files and
 to assist with code debugging.
