@@ -35,10 +35,6 @@ large_data/
 *.rar
 *.7z
 
-# Project data and generated outputs
-results/
-figures/
-
 # System files
 .DS_Store
 Thumbs.db
