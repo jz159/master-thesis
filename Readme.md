@@ -88,7 +88,7 @@ Run the following scripts:
 
 1. `COS_L.py` – Evaluates the numerical accuracy and convergence of the Heston COS pricing method by varying the truncation parameter L and the number of expansion terms N. Compares direct COS and put-call parity pricing errors against published reference prices.
 
-2. `competition.py` – Compares the calibration efficiency of three Heston pricing methods (COS, FFT, and Original Heston) using market data from July 13, 2026. Performs 36 calibration runs with different numerical configurations and initial guesses, comparing computation time, objective loss, and function evaluations (NFEV).
+2. `competition.py` – Compares the calibration efficiency of three Heston pricing methods (COS, FFT, and Original Heston) using market data from July 13, 2026. Performs 36 calibration runs with different numerical configurations and initial guesses, comparing computation time, objective loss.
 
 The results, including pricing error tables, convergence plots, and calibration efficiency comparisons, are saved in the `results/extension/COS_L/` and `results/extension/competition/` directories, respectively.
 ## Notes
